@@ -45,6 +45,9 @@ export const SYM = {
   logger: Symbol.for('fumifier.__logger')
 };
 
+// Non-enumerable link from an error to the diagnostic that push() collected for it
+const COLLECTED = Symbol('fumifier.collectedDiagnostic');
+
 /**
  * Map error code to severity. Non-F5 are always fatal (0). F5xyy => parseInt("xy").
  * @param {string} code Error code such as F5320.
@@ -356,4 +359,41 @@ export function push(env, entry) {
   };
   (bag[bucket] || (bag[bucket] = [])).push(withTs);
   if (seen) seen.add(dedupeKey);
+
+  // Link the original entry to what was collected, so retractDiagnostic() can undo it
+  if (isObjectLike(entry)) {
+    try {
+      Object.defineProperty(entry, COLLECTED, {
+        value: { bag, bucket, item: withTs, dedupeKey },
+        enumerable: false,
+        configurable: true
+      });
+    } catch (_) { /* frozen or exotic entry: it stays collected */ }
+  }
+}
+
+/**
+ * Remove the diagnostic that push() collected for this error, if any.
+ * Used by $safe() when it catches the error: a handled error must not affect
+ * the verbose report. Other diagnostics, also those from the same call, stay.
+ * Follows sourceError/cause/error links, because a wrapper error can carry
+ * the error that was collected.
+ * @param {*} error - The thrown value that was caught.
+ * @returns {void}
+ */
+export function retractDiagnostic(error) {
+  const visited = new Set();
+  let current = error;
+  while (isObjectLike(current) && !visited.has(current)) {
+    visited.add(current);
+    const link = current[COLLECTED];
+    if (link) {
+      const list = link.bag[link.bucket];
+      const index = Array.isArray(list) ? list.indexOf(link.item) : -1;
+      if (index !== -1) list.splice(index, 1);
+      if (link.bag.__seen) link.bag.__seen.delete(link.dedupeKey);
+      try { delete current[COLLECTED]; } catch (_) { /* ignore */ }
+    }
+    current = current.sourceError || current.cause || current.error;
+  }
 }
