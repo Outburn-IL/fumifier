@@ -12,7 +12,7 @@ License: See the LICENSE file included with this package for the terms that appl
 import utils from './utils.js';
 import defineFunction from './defineFunction.js';
 import datetime from './datetime.js';
-import { attachSourceErrorMetadata } from './diagnostics.js';
+import { attachSourceErrorMetadata, retractDiagnostic } from './diagnostics.js';
 import { populateMessage } from './errorCodes.js';
 
 const functions = (() => {
@@ -2160,6 +2160,8 @@ const functions = (() => {
           error: undefined
         };
       } catch (error) {
+        // The error is handled here, so it must not stay in the verbose diagnostics
+        retractDiagnostic(error);
         return {
           ok: false,
           result: undefined,
